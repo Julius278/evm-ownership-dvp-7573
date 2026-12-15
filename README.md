@@ -64,7 +64,7 @@ mvn exec:java -Ddemo.network=anvil
 ```
 
 The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts with the development accounts,
-plays the decryption oracle (AES-GCM as stand-in encryption) and runs the flow above.
+plays the decryption oracle (RSA key pair, keys encrypted with its public key using RSA-OAEP) and runs the flow above.
 
 | Setting | Default | Meaning |
 |---|---|---|
