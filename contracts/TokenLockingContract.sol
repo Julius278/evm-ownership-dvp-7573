@@ -3,11 +3,12 @@ pragma solidity ^0.8.20;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ILockingContract} from "./erc7573/ILockingContract.sol";
+import {ILockingContract} from "@finmath.net/dvp/contracts/ILockingContract.sol";
 
 /*
  * Provenance: own development (evm-ownership-dvp-7573), implements the ERC-7573 interface
- * ILockingContract (https://eips.ethereum.org/EIPS/eip-7573, CC0-1.0, see ./erc7573).
+ * ILockingContract (https://eips.ethereum.org/EIPS/eip-7573, CC0-1.0) from the npm package
+ * @finmath.net/dvp 0.9.0 (https://github.com/finmath/finmath-smart-derivative-contract), imported unchanged.
  * Uses OpenZeppelin Contracts 5.1.0 (MIT): IERC20, SafeERC20, unchanged via import.
  */
 

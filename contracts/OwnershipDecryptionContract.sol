@@ -2,12 +2,13 @@
 pragma solidity ^0.8.20;
 
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
-import {IDecryptionContract} from "./erc7573/IDecryptionContract.sol";
-import {IDecryptionContractInceptionCallback} from "./erc7573/IDecryptionContractInceptionCallback.sol";
+import {IDecryptionContract} from "@finmath.net/dvp/contracts/IDecryptionContract.sol";
+import {IDecryptionContractInceptionCallback} from "@finmath.net/dvp/contracts/IDecryptionContractInceptionCallback.sol";
 
 /*
  * Provenance: own development (evm-ownership-dvp-7573), implements the ERC-7573 interface
- * IDecryptionContract (https://eips.ethereum.org/EIPS/eip-7573, CC0-1.0, see ./erc7573).
+ * IDecryptionContract (https://eips.ethereum.org/EIPS/eip-7573, CC0-1.0) from the npm package
+ * @finmath.net/dvp 0.9.0 (https://github.com/finmath/finmath-smart-derivative-contract), imported unchanged.
  * Uses OpenZeppelin Contracts 5.1.0 (MIT): Ownable2Step, unchanged via import.
  */
 

@@ -4,8 +4,10 @@ Delivery-versus-payment based on [ERC-7573](https://eips.ethereum.org/EIPS/eip-7
 for DvP") where the **delivery leg is a smart contract ownership transfer** (OpenZeppelin `Ownable2Step`) instead of a token
 transfer. The decryption contract requests the success key only if the ownership has actually been handed over.
 
-> ERC-7573 is still a **Draft**. The interfaces in `contracts/erc7573` are copied unchanged from
-> [ethereum/ERCs@aa20821](https://github.com/ethereum/ERCs/tree/aa208210026d6e02ccbc715cc9c81c2ab2329def/assets/erc-7573/contracts).
+> ERC-7573 is still a **Draft**. The interfaces are imported from the npm package
+> [`@finmath.net/dvp`](https://www.npmjs.com/package/@finmath.net/dvp) (0.9.0, CC0-1.0) of the reference implementation
+> [finmath-smart-derivative-contract](https://github.com/finmath/finmath-smart-derivative-contract), like the
+> OpenZeppelin contracts.
 
 ## Contracts
 
@@ -15,7 +17,6 @@ transfer. The decryption contract requests the success key only if the ownership
 | `TokenLockingContract` | `ILockingContract`: locks ERC-20 tokens under `keccak256` hashes of both keys and releases them to whoever presents a key |
 | `OwnedAsset` | example `Ownable2Step` contract whose ownership is traded |
 | `PaymentToken` | example ERC-20 for the payment leg |
-| `erc7573/*` | ERC-7573 interfaces (CC0-1.0) |
 
 ## Flow
 
@@ -65,4 +66,5 @@ plays the decryption oracle (AES-GCM as stand-in encryption) and runs the flow a
 
 ## License
 
-Apache-2.0, except for the ERC-7573 interfaces in `contracts/erc7573` (CC0-1.0). See the SPDX header of each file.
+Apache-2.0. Imported packages keep their license: ERC-7573 interfaces (`@finmath.net/dvp`) CC0-1.0, OpenZeppelin MIT.
+The SPDX header of each Solidity file is authoritative.

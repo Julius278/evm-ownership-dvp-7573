@@ -44,7 +44,7 @@
 
 	<build>
 		<plugins>
-			<!-- initialize: npm install (OpenZeppelin, Hardhat) -->
+			<!-- initialize: npm install (OpenZeppelin, ERC-7573 interfaces @finmath.net/dvp, Hardhat) -->
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>exec-maven-plugin</artifactId>
@@ -76,7 +76,7 @@
 				</configuration>
 			</plugin>
 
-			<!-- generate-sources: contracts and the OpenZeppelin files they import to target/contracts -->
+			<!-- generate-sources: contracts and the OpenZeppelin / @finmath.net files they import to target/contracts -->
 			<plugin>
 				<artifactId>maven-resources-plugin</artifactId>
 				<version>3.3.1</version>
@@ -95,6 +95,7 @@
 									<directory>${basedir}/node_modules/</directory>
 									<includes>
 										<include>@openzeppelin/contracts/**/*.sol</include>
+										<include>@finmath.net/dvp/contracts/*.sol</include>
 									</includes>
 								</resource>
 								<resource>
@@ -168,6 +169,7 @@
 					</soliditySourceFiles>
 					<pathPrefixes>
 						<pathPrefix>@openzeppelin=./@openzeppelin</pathPrefix>
+						<pathPrefix>@finmath.net=./@finmath.net</pathPrefix>
 					</pathPrefixes>
 				</configuration>
 			</plugin>
