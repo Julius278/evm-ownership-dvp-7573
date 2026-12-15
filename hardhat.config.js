@@ -18,7 +18,8 @@ module.exports = {
   },
   networks: {
     hardhat: {
-      chainId: 31337
+      // the Java demo starts a second node with another chain id (HARDHAT_CHAIN_ID) as payment chain
+      chainId: Number(process.env.HARDHAT_CHAIN_ID ?? 31337)
     }
   }
 };
