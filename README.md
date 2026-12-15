@@ -52,19 +52,29 @@ Design decisions:
 
 ## Build and test
 
-Requirements: Node.js, JDK 21, Maven.
+Requirements: Node.js, JDK 21, Maven; for Anvil additionally [Foundry](https://getfoundry.sh).
 
 ```bash
 npm install
 npm test                      # Hardhat tests (test/OwnershipDvp.test.js)
 
 mvn compile                   # npm install, compile contracts, generate web3j wrappers
-npm run node                  # local Hardhat node in a second terminal
-mvn exec:java                 # Java demo (OwnershipDvpDemo), optionally -Ddemo.rpc=http://127.0.0.1:8545
+mvn exec:java                 # Java demo on Hardhat (default)
+mvn exec:java -Ddemo.network=anvil
 ```
 
-The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts with the Hardhat development accounts,
+The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts with the development accounts,
 plays the decryption oracle (AES-GCM as stand-in encryption) and runs the flow above.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `demo.network` | `hardhat` | local chain: `hardhat` or `anvil` |
+| `demo.rpc` | `http://127.0.0.1:8545` | RPC endpoint of the node |
+
+If no node answers at `demo.rpc`, the demo starts the selected one (`npx hardhat node` or `anvil`, log in
+`target/<network>-node.log`) and stops it at the end. A node that is already running (e.g. `npm run node` or `anvil`)
+is used if it matches `demo.network`, otherwise the demo stops with an error. Hardhat and Anvil use the same
+development accounts and chain id 31337.
 
 ## License
 

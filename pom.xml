@@ -24,7 +24,9 @@
 		     >=x.y.z <0.9.0 before compilation so that the web3j plugin can use any available 0.8 compiler. -->
 		<solidity.compiler.version>0.8.20</solidity.compiler.version>
 
-		<!-- demo: RPC endpoint of a local Hardhat node (npm run node) -->
+		<!-- demo: local development chain (hardhat | anvil) and its RPC endpoint. If no node answers there,
+		     the demo starts the selected one (npx hardhat node / anvil) and stops it afterwards. -->
+		<demo.network>hardhat</demo.network>
 		<demo.rpc>http://127.0.0.1:8545</demo.rpc>
 	</properties>
 
@@ -67,10 +69,11 @@
 						</configuration>
 					</execution>
 				</executions>
-				<!-- mvn exec:java runs the demo against a local Hardhat node -->
+				<!-- mvn exec:java runs the demo against a local Hardhat or Anvil node (demo.network) -->
 				<configuration>
 					<mainClass>io.github.julius278.ownershipdvp.OwnershipDvpDemo</mainClass>
 					<arguments>
+						<argument>${demo.network}</argument>
 						<argument>${demo.rpc}</argument>
 					</arguments>
 				</configuration>

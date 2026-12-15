@@ -20,14 +20,18 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+import java.io.File;
+import java.io.IOException;
 import java.math.BigInteger;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
+import java.util.List;
 
 /**
- * Runs one ERC-7573 delivery-versus-payment against a local Hardhat node ({@code npm run node}):
+ * Runs one ERC-7573 delivery-versus-payment against a local development chain (Hardhat or Anvil):
  * Alice sells the ownership of an {@link OwnedAsset} (Ownable2Step) to Bob for 100 PAY tokens.
  *
  * <ul>
@@ -38,17 +42,21 @@ import java.util.Arrays;
  *     <li>decryption oracle: played by this demo; it encrypts the keys with AES-GCM and releases the requested key.</li>
  * </ul>
  *
- * Usage: {@code mvn compile exec:java [-Ddemo.rpc=http://127.0.0.1:8545]}
+ * Usage: {@code mvn compile exec:java [-Ddemo.network=hardhat|anvil] [-Ddemo.rpc=http://127.0.0.1:8545]}
+ * <p>
+ * {@code demo.network} selects the local chain. If no node answers at {@code demo.rpc}, the demo starts the selected one
+ * ({@code npx hardhat node} or {@code anvil}, log in {@code target/<network>-node.log}) and stops it at the end.
+ * If a node is already running, the demo checks that it is the selected one.
  */
 public class OwnershipDvpDemo {
 
-    // Hardhat development accounts #0 - #3 (public test keys, never use them on a real network)
+    // development accounts #0 - #3 of Hardhat and Anvil (same default mnemonic; public test keys, never use them on a
+    // real network)
     private static final String DEPLOYER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
     private static final String ALICE_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
     private static final String BOB_KEY = "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a";
     private static final String ORACLE_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6";
 
-    private static final long CHAIN_ID = 31337;
     private static final ContractGasProvider GAS = new StaticGasProvider(
             Convert.toWei("20", Convert.Unit.GWEI).toBigInteger(), BigInteger.valueOf(6_000_000));
     private static final BigInteger PRICE = Convert.toWei("100", Convert.Unit.ETHER).toBigInteger();
@@ -56,16 +64,32 @@ public class OwnershipDvpDemo {
     private static final String NO_CALLBACK = "0x0000000000000000000000000000000000000000";
 
     public static void main(String[] args) throws Exception {
-        String rpc = args.length > 0 ? args[0] : "http://127.0.0.1:8545";
+        String network = args.length > 0 ? args[0] : "hardhat";
+        String rpc = args.length > 1 ? args[1] : "http://127.0.0.1:8545";
         Web3j web3j = Web3j.build(new HttpService(rpc));
+        Process node = null;
         try {
-            run(web3j);
+            String client = clientVersion(web3j);
+            if (client == null) {
+                node = startNode(network, URI.create(rpc).getPort());
+                client = waitForNode(web3j);
+            }
+            if (!client.toLowerCase().startsWith(expectedClient(network))) {
+                throw new IllegalStateException("demo.network is " + network + ", but the node at " + rpc + " is " + client);
+            }
+            long chainId = web3j.ethChainId().send().getChainId().longValue();
+            log("network %s: %s at %s, chain id %d", network, client, rpc, chainId);
+            run(web3j, chainId);
         } finally {
             web3j.shutdown();
+            if (node != null) {
+                node.descendants().forEach(ProcessHandle::destroy);
+                node.destroy();
+            }
         }
     }
 
-    static void run(Web3j web3j) throws Exception {
+    static void run(Web3j web3j, long chainId) throws Exception {
         Credentials deployer = Credentials.create(DEPLOYER_KEY);
         Credentials alice = Credentials.create(ALICE_KEY);
         Credentials bob = Credentials.create(BOB_KEY);
@@ -74,7 +98,7 @@ public class OwnershipDvpDemo {
         log("bob   (payer, receives ownership) %s", bob.getAddress());
 
         // --- deployment -------------------------------------------------------------------------------------------
-        TransactionManager deployerTx = transactionManager(web3j, deployer);
+        TransactionManager deployerTx = transactionManager(web3j, chainId, deployer);
         PaymentToken token = PaymentToken.deploy(web3j, deployerTx, GAS, deployer.getAddress()).send();
         token.mint(bob.getAddress(), PRICE).send();
         OwnedAsset asset = OwnedAsset.deploy(web3j, deployerTx, GAS, alice.getAddress(), "Example asset").send();
@@ -95,32 +119,32 @@ public class OwnershipDvpDemo {
         byte[] transaction = "trade-0001".getBytes(StandardCharsets.UTF_8);
 
         // --- payment leg: alice incepts, bob confirms and locks his tokens ---------------------------------------
-        TokenLockingContract lockingAlice = TokenLockingContract.load(locking.getContractAddress(), web3j, transactionManager(web3j, alice), GAS);
-        TokenLockingContract lockingBob = TokenLockingContract.load(locking.getContractAddress(), web3j, transactionManager(web3j, bob), GAS);
+        TokenLockingContract lockingAlice = TokenLockingContract.load(locking.getContractAddress(), web3j, transactionManager(web3j, chainId, alice), GAS);
+        TokenLockingContract lockingBob = TokenLockingContract.load(locking.getContractAddress(), web3j, transactionManager(web3j, chainId, bob), GAS);
         lockingAlice.inceptTransfer(id, PRICE, bob.getAddress(), alice.getAddress(), transaction,
                 Hash.sha3(cancellationKey), encryptedCancellationKey).send();
-        PaymentToken.load(token.getContractAddress(), web3j, transactionManager(web3j, bob), GAS)
+        PaymentToken.load(token.getContractAddress(), web3j, transactionManager(web3j, chainId, bob), GAS)
                 .approve(locking.getContractAddress(), PRICE).send();
         lockingBob.confirmTransfer(id, PRICE, bob.getAddress(), alice.getAddress(), transaction,
                 Hash.sha3(executionKey), encryptedExecutionKey).send();
         log("payment locked: %s PAY", Convert.fromWei(token.balanceOf(locking.getContractAddress()).send().toString(), Convert.Unit.ETHER));
 
         // --- delivery leg: bob incepts, alice confirms, nominates the decryption contract and finalizes ---------
-        OwnershipDecryptionContract decryptionAlice = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, alice), GAS);
-        OwnershipDecryptionContract decryptionBob = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, bob), GAS);
+        OwnershipDecryptionContract decryptionAlice = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, chainId, alice), GAS);
+        OwnershipDecryptionContract decryptionBob = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, chainId, bob), GAS);
         decryptionBob.inceptTransfer(id, ONE_OWNERSHIP, alice.getAddress(), bob.getAddress(), transaction,
                 encryptedExecutionKey, encryptedCancellationKey).send();
         decryptionAlice.confirmTransfer(id, ONE_OWNERSHIP, alice.getAddress(), bob.getAddress(), transaction, NO_CALLBACK,
                 encryptedExecutionKey, encryptedCancellationKey).send();
 
-        OwnedAsset assetAlice = OwnedAsset.load(asset.getContractAddress(), web3j, transactionManager(web3j, alice), GAS);
+        OwnedAsset assetAlice = OwnedAsset.load(asset.getContractAddress(), web3j, transactionManager(web3j, chainId, alice), GAS);
         assetAlice.transferOwnership(decryption.getContractAddress()).send();
         TransactionReceipt finalized = decryptionAlice.transferAndDecrypt(id).send();
         log("ownership handed over: owner %s, pending owner %s", asset.owner().send(), asset.pendingOwner().send());
 
         // --- decryption oracle: decrypts the requested key and releases it ----------------------------------------
         byte[] requestedKey = OwnershipDecryptionContract.getTransferKeyRequestedEvents(finalized).getFirst().encryptedKey;
-        OwnershipDecryptionContract decryptionOracle = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, oracle), GAS);
+        OwnershipDecryptionContract decryptionOracle = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, chainId, oracle), GAS);
         TransactionReceipt released = decryptionOracle.releaseKey(id, decrypt(oracleSecret, requestedKey)).send();
         OwnershipDecryptionContract.TransferKeyReleasedEventResponse release =
                 OwnershipDecryptionContract.getTransferKeyReleasedEvents(released).getFirst();
@@ -128,7 +152,7 @@ public class OwnershipDvpDemo {
 
         // --- settlement: the released key settles the payment leg, bob accepts the ownership ---------------------
         lockingAlice.transferWithKey(id, release.key).send();
-        OwnedAsset.load(asset.getContractAddress(), web3j, transactionManager(web3j, bob), GAS).acceptOwnership().send();
+        OwnedAsset.load(asset.getContractAddress(), web3j, transactionManager(web3j, chainId, bob), GAS).acceptOwnership().send();
 
         BigInteger aliceBalance = token.balanceOf(alice.getAddress()).send();
         String newOwner = asset.owner().send();
@@ -140,10 +164,58 @@ public class OwnershipDvpDemo {
         log("DvP settled: ownership to bob, payment to alice");
     }
 
-    private static TransactionManager transactionManager(Web3j web3j, Credentials credentials) {
-        // Hardhat mines instantly, poll the receipt every 100 ms instead of the web3j default of 15 s
-        return new RawTransactionManager(web3j, credentials, CHAIN_ID,
+    private static TransactionManager transactionManager(Web3j web3j, long chainId, Credentials credentials) {
+        // Hardhat and Anvil mine instantly, poll the receipt every 100 ms instead of the web3j default of 15 s
+        return new RawTransactionManager(web3j, credentials, chainId,
                 new PollingTransactionReceiptProcessor(web3j, 100, 100));
+    }
+
+    private static List<String> nodeCommand(String network, int port) {
+        return switch (network) {
+            case "hardhat" -> List.of("npx", "hardhat", "node", "--port", String.valueOf(port));
+            case "anvil" -> List.of("anvil", "--port", String.valueOf(port));
+            default -> throw new IllegalArgumentException("unknown demo.network " + network + " (hardhat | anvil)");
+        };
+    }
+
+    // prefix of web3_clientVersion, e.g. "HardhatNetwork/2.22.19/..." or "anvil/v1.10.1"
+    private static String expectedClient(String network) {
+        return switch (network) {
+            case "hardhat" -> "hardhatnetwork";
+            case "anvil" -> "anvil";
+            default -> throw new IllegalArgumentException("unknown demo.network " + network + " (hardhat | anvil)");
+        };
+    }
+
+    private static Process startNode(String network, int port) throws IOException {
+        List<String> command = nodeCommand(network, port);
+        File logFile = new File("target", network + "-node.log");
+        logFile.getParentFile().mkdirs();
+        log("no node running, starting %s (log %s)", String.join(" ", command), logFile);
+        try {
+            return new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(logFile).start();
+        } catch (IOException e) {
+            throw new IOException("cannot start " + command.getFirst() + " (Anvil requires Foundry: https://getfoundry.sh)", e);
+        }
+    }
+
+    private static String waitForNode(Web3j web3j) throws InterruptedException {
+        for (int i = 0; i < 120; i++) {
+            String client = clientVersion(web3j);
+            if (client != null) {
+                return client;
+            }
+            Thread.sleep(500);
+        }
+        throw new IllegalStateException("node did not start within 60 s");
+    }
+
+    private static String clientVersion(Web3j web3j) {
+        try {
+            return web3j.web3ClientVersion().send().getWeb3ClientVersion();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     // Demo encryption of the oracle: AES-GCM, IV prepended. A real ERC-7573 oracle encrypts a key document that also
