@@ -17,16 +17,20 @@ import org.web3j.tx.response.PollingTransactionReceiptProcessor;
 import org.web3j.utils.Convert;
 
 import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.OAEPParameterSpec;
+import javax.crypto.spec.PSource;
 import java.io.File;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.spec.MGF1ParameterSpec;
 import java.util.Arrays;
 import java.util.List;
 
@@ -39,7 +43,8 @@ import java.util.List;
  *     cancellation key,</li>
  *     <li>delivery leg: {@link OwnershipDecryptionContract} transfers the ownership and requests the decryption of the
  *     execution key on success (otherwise of the cancellation key),</li>
- *     <li>decryption oracle: played by this demo; it encrypts the keys with AES-GCM and releases the requested key.</li>
+ *     <li>decryption oracle: played by this demo; it holds an RSA key pair, the keys are encrypted with its public key
+ *     (RSA-OAEP) and it decrypts and releases the requested key.</li>
  * </ul>
  *
  * Usage: {@code mvn compile exec:java [-Ddemo.network=hardhat|anvil] [-Ddemo.rpc=http://127.0.0.1:8545]}
@@ -62,6 +67,12 @@ public class OwnershipDvpDemo {
     private static final BigInteger PRICE = Convert.toWei("100", Convert.Unit.ETHER).toBigInteger();
     private static final BigInteger ONE_OWNERSHIP = BigInteger.ONE;
     private static final String NO_CALLBACK = "0x0000000000000000000000000000000000000000";
+
+    // RSA-OAEP with SHA-256 for digest and MGF1 (set explicitly, the JDK default for MGF1 would be SHA-1)
+    private static final int RSA_KEY_SIZE = 2048;
+    private static final String RSA_CIPHER = "RSA/ECB/OAEPWithSHA-256AndMGF1Padding";
+    private static final OAEPParameterSpec OAEP_SHA256 =
+            new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT);
 
     public static void main(String[] args) throws Exception {
         String network = args.length > 0 ? args[0] : "hardhat";
@@ -108,12 +119,14 @@ public class OwnershipDvpDemo {
         log("deployed asset %s, locking %s, decryption %s",
                 asset.getContractAddress(), locking.getContractAddress(), decryption.getContractAddress());
 
-        // --- keys (decryption oracle) -----------------------------------------------------------------------------
-        SecretKey oracleSecret = KeyGenerator.getInstance("AES").generateKey();
+        // --- keys: encrypted with the public key of the decryption oracle -----------------------------------------
+        KeyPairGenerator rsa = KeyPairGenerator.getInstance("RSA");
+        rsa.initialize(RSA_KEY_SIZE);
+        KeyPair oracleKeyPair = rsa.generateKeyPair();
         byte[] executionKey = randomBytes(32);
         byte[] cancellationKey = randomBytes(32);
-        byte[] encryptedExecutionKey = encrypt(oracleSecret, executionKey);
-        byte[] encryptedCancellationKey = encrypt(oracleSecret, cancellationKey);
+        byte[] encryptedExecutionKey = encrypt(oracleKeyPair.getPublic(), executionKey);
+        byte[] encryptedCancellationKey = encrypt(oracleKeyPair.getPublic(), cancellationKey);
 
         BigInteger id = BigInteger.ONE;
         byte[] transaction = "trade-0001".getBytes(StandardCharsets.UTF_8);
@@ -145,7 +158,7 @@ public class OwnershipDvpDemo {
         // --- decryption oracle: decrypts the requested key and releases it ----------------------------------------
         byte[] requestedKey = OwnershipDecryptionContract.getTransferKeyRequestedEvents(finalized).getFirst().encryptedKey;
         OwnershipDecryptionContract decryptionOracle = OwnershipDecryptionContract.load(decryption.getContractAddress(), web3j, transactionManager(web3j, chainId, oracle), GAS);
-        TransactionReceipt released = decryptionOracle.releaseKey(id, decrypt(oracleSecret, requestedKey)).send();
+        TransactionReceipt released = decryptionOracle.releaseKey(id, decrypt(oracleKeyPair.getPrivate(), requestedKey)).send();
         OwnershipDecryptionContract.TransferKeyReleasedEventResponse release =
                 OwnershipDecryptionContract.getTransferKeyReleasedEvents(released).getFirst();
         log("key released, success=%s", release.success);
@@ -218,22 +231,19 @@ public class OwnershipDvpDemo {
         }
     }
 
-    // Demo encryption of the oracle: AES-GCM, IV prepended. A real ERC-7573 oracle encrypts a key document that also
-    // names the eligible decryption contract and the transaction, and decrypts only for that contract.
-    private static byte[] encrypt(SecretKey secret, byte[] plain) throws GeneralSecurityException {
-        byte[] iv = randomBytes(12);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, secret, new GCMParameterSpec(128, iv));
-        byte[] encrypted = cipher.doFinal(plain);
-        byte[] result = Arrays.copyOf(iv, iv.length + encrypted.length);
-        System.arraycopy(encrypted, 0, result, iv.length, encrypted.length);
-        return result;
+    // ERC-7573: the keys are encrypted with the public key of the decryption oracle, so anybody can encrypt and only the
+    // oracle can decrypt. Simplification: a real oracle encrypts a key document that also names the eligible decryption
+    // contract and the transaction, and decrypts only for that contract.
+    private static byte[] encrypt(PublicKey oraclePublicKey, byte[] key) throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance(RSA_CIPHER);
+        cipher.init(Cipher.ENCRYPT_MODE, oraclePublicKey, OAEP_SHA256);
+        return cipher.doFinal(key);
     }
 
-    private static byte[] decrypt(SecretKey secret, byte[] encrypted) throws GeneralSecurityException {
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, secret, new GCMParameterSpec(128, encrypted, 0, 12));
-        return cipher.doFinal(encrypted, 12, encrypted.length - 12);
+    private static byte[] decrypt(PrivateKey oraclePrivateKey, byte[] encryptedKey) throws GeneralSecurityException {
+        Cipher cipher = Cipher.getInstance(RSA_CIPHER);
+        cipher.init(Cipher.DECRYPT_MODE, oraclePrivateKey, OAEP_SHA256);
+        return cipher.doFinal(encryptedKey);
     }
 
     private static byte[] randomBytes(int length) {
