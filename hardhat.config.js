@@ -1,7 +1,7 @@
 require("@nomicfoundation/hardhat-ethers");
 require("@nomicfoundation/hardhat-chai-matchers");
 
-// The contracts (./contracts) are compiled by Hardhat (tests, local dev chain) and by Maven
+// The contracts (./src/main/resources/contracts) are compiled by Hardhat (tests, local dev chain) and by Maven
 // (web3j-maven-plugin -> Java wrappers for the demo). Build output goes to ./target like the Maven build.
 module.exports = {
   solidity: {
@@ -11,7 +11,7 @@ module.exports = {
     }
   },
   paths: {
-    sources: "./contracts",
+    sources: "./src/main/resources/contracts",
     tests: "./test",
     cache: "./target/hardhat/cache",
     artifacts: "./target/hardhat/artifacts"

@@ -11,6 +11,8 @@ transfer. The decryption contract requests the success key only if the ownership
 
 ## Contracts
 
+The Solidity sources are in `src/main/resources/contracts`.
+
 | Contract | Role |
 |---|---|
 | `OwnershipDecryptionContract` | `IDecryptionContract`: transfers the ownership of one `Ownable2Step` contract and requests the success (execution) or failure (cancellation) key |

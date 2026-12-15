@@ -99,7 +99,7 @@
 									</includes>
 								</resource>
 								<resource>
-									<directory>${basedir}/contracts/</directory>
+									<directory>${basedir}/src/main/resources/contracts/</directory>
 									<includes>
 										<include>**/*.sol</include>
 									</includes>
