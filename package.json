@@ -1,0 +1,21 @@
+{
+  "name": "evm-ownership-dvp-7573",
+  "private": true,
+  "description": "ERC-7573 delivery-versus-payment where the delivery leg is a contract ownership transfer (Ownable2Step)",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.1.0"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "2.0.8",
+    "@nomicfoundation/hardhat-ethers": "3.0.8",
+    "@nomicfoundation/hardhat-network-helpers": "1.0.12",
+    "chai": "4.5.0",
+    "ethers": "6.13.5",
+    "hardhat": "2.22.19"
+  }
+}

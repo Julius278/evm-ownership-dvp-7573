@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<groupId>io.github.julius278</groupId>
+	<artifactId>evm-ownership-dvp-7573</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+	<name>evm-ownership-dvp-7573</name>
+	<description>ERC-7573 delivery-versus-payment where the delivery leg is a contract ownership transfer
+		(Ownable2Step) instead of a token transfer</description>
+	<url>https://github.com/Julius278/evm-ownership-dvp-7573</url>
+
+	<properties>
+		<java.version>21</java.version>
+		<maven.compiler.release>${java.version}</maven.compiler.release>
+		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+		<web3j-core.version>6.1.0</web3j-core.version>
+		<web3j-maven-plugin.version>6.1.0</web3j-maven-plugin.version>
+		<web3j-sokt.version>0.8.1</web3j-sokt.version>
+		<slf4j.version>2.0.17</slf4j.version>
+		<!-- Solidity version used in the contract pragmas (pragma solidity ^x.y.z;). The pragma is widened to
+		     >=x.y.z <0.9.0 before compilation so that the web3j plugin can use any available 0.8 compiler. -->
+		<solidity.compiler.version>0.8.20</solidity.compiler.version>
+
+		<!-- demo: RPC endpoint of a local Hardhat node (npm run node) -->
+		<demo.rpc>http://127.0.0.1:8545</demo.rpc>
+	</properties>
+
+	<dependencies>
+		<dependency>
+			<groupId>org.web3j</groupId>
+			<artifactId>core</artifactId>
+			<version>${web3j-core.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.slf4j</groupId>
+			<artifactId>slf4j-simple</artifactId>
+			<version>${slf4j.version}</version>
+			<scope>runtime</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<!-- initialize: npm install (OpenZeppelin, Hardhat) -->
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>exec-maven-plugin</artifactId>
+				<version>3.5.0</version>
+				<executions>
+					<execution>
+						<id>npm-install</id>
+						<phase>initialize</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>npm</executable>
+							<workingDirectory>${basedir}</workingDirectory>
+							<arguments>
+								<argument>install</argument>
+								<argument>--no-audit</argument>
+								<argument>--no-fund</argument>
+							</arguments>
+						</configuration>
+					</execution>
+				</executions>
+				<!-- mvn exec:java runs the demo against a local Hardhat node -->
+				<configuration>
+					<mainClass>io.github.julius278.ownershipdvp.OwnershipDvpDemo</mainClass>
+					<arguments>
+						<argument>${demo.rpc}</argument>
+					</arguments>
+				</configuration>
+			</plugin>
+
+			<!-- generate-sources: contracts and the OpenZeppelin files they import to target/contracts -->
+			<plugin>
+				<artifactId>maven-resources-plugin</artifactId>
+				<version>3.3.1</version>
+				<executions>
+					<execution>
+						<id>copy-contracts-to-target-contracts</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>copy-resources</goal>
+						</goals>
+						<configuration>
+							<encoding>UTF-8</encoding>
+							<outputDirectory>${project.build.directory}/contracts</outputDirectory>
+							<resources>
+								<resource>
+									<directory>${basedir}/node_modules/</directory>
+									<includes>
+										<include>@openzeppelin/contracts/**/*.sol</include>
+									</includes>
+								</resource>
+								<resource>
+									<directory>${basedir}/contracts/</directory>
+									<includes>
+										<include>**/*.sol</include>
+									</includes>
+								</resource>
+							</resources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- process-sources: widen the pragma of the own contracts (see solidity.compiler.version) -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-antrun-plugin</artifactId>
+				<version>3.1.0</version>
+				<executions>
+					<execution>
+						<id>normalize-solidity-pragmas</id>
+						<phase>process-sources</phase>
+						<goals>
+							<goal>run</goal>
+						</goals>
+						<configuration>
+							<target>
+								<replace
+										dir="${project.build.directory}/contracts"
+										encoding="UTF-8"
+										token="pragma solidity ^${solidity.compiler.version};"
+										value="pragma solidity &gt;=${solidity.compiler.version} &lt;0.9.0;">
+									<include name="*.sol"/>
+								</replace>
+							</target>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- generate-resources: compile the contracts and generate the web3j wrappers -->
+			<plugin>
+				<groupId>org.web3j</groupId>
+				<artifactId>web3j-maven-plugin</artifactId>
+				<version>${web3j-maven-plugin.version}</version>
+				<dependencies>
+					<dependency>
+						<groupId>org.web3j</groupId>
+						<artifactId>web3j-sokt</artifactId>
+						<version>${web3j-sokt.version}</version>
+					</dependency>
+				</dependencies>
+				<executions>
+					<execution>
+						<id>generate-resources-web3j</id>
+						<phase>generate-resources</phase>
+						<goals>
+							<goal>generate-sources</goal>
+						</goals>
+					</execution>
+				</executions>
+				<configuration>
+					<packageName>io.github.julius278.ownershipdvp.contracts</packageName>
+					<sourceDestination>${project.build.directory}/generated-sources/contracts</sourceDestination>
+					<soliditySourceFiles>
+						<directory>${project.build.directory}/contracts</directory>
+						<includes>
+							<include>*.sol</include>
+						</includes>
+					</soliditySourceFiles>
+					<pathPrefixes>
+						<pathPrefix>@openzeppelin=./@openzeppelin</pathPrefix>
+					</pathPrefixes>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.codehaus.mojo</groupId>
+				<artifactId>build-helper-maven-plugin</artifactId>
+				<version>3.6.1</version>
+				<executions>
+					<execution>
+						<id>add-processed-solidity-wrapper</id>
+						<phase>process-resources</phase>
+						<goals>
+							<goal>add-source</goal>
+						</goals>
+						<configuration>
+							<sources>
+								<source>${project.build.directory}/generated-sources/contracts</source>
+							</sources>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<version>3.14.1</version>
+			</plugin>
+		</plugins>
+	</build>
+</project>

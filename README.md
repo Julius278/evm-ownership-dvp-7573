@@ -1,0 +1,68 @@
+# evm-ownership-dvp-7573
+
+Delivery-versus-payment based on [ERC-7573](https://eips.ethereum.org/EIPS/eip-7573) ("Conditional-upon-Transfer-Decryption
+for DvP") where the **delivery leg is a smart contract ownership transfer** (OpenZeppelin `Ownable2Step`) instead of a token
+transfer. The decryption contract requests the success key only if the ownership has actually been handed over.
+
+> ERC-7573 is still a **Draft**. The interfaces in `contracts/erc7573` are copied unchanged from
+> [ethereum/ERCs@aa20821](https://github.com/ethereum/ERCs/tree/aa208210026d6e02ccbc715cc9c81c2ab2329def/assets/erc-7573/contracts).
+
+## Contracts
+
+| Contract | Role |
+|---|---|
+| `OwnershipDecryptionContract` | `IDecryptionContract`: transfers the ownership of one `Ownable2Step` contract and requests the success (execution) or failure (cancellation) key |
+| `TokenLockingContract` | `ILockingContract`: locks ERC-20 tokens under `keccak256` hashes of both keys and releases them to whoever presents a key |
+| `OwnedAsset` | example `Ownable2Step` contract whose ownership is traded |
+| `PaymentToken` | example ERC-20 for the payment leg |
+| `erc7573/*` | ERC-7573 interfaces (CC0-1.0) |
+
+## Flow
+
+Alice owns `OwnedAsset` and sells the ownership to Bob for 100 PAY.
+
+| # | Leg | Call | Caller |
+|---|---|---|---|
+| 1 | payment | `TokenLockingContract.inceptTransfer(id, 100, from=Bob, to=Alice, tx, hash(K_cancel), enc(K_cancel))` | Alice |
+| 2 | payment | `PaymentToken.approve` + `confirmTransfer(..., hash(K_exec), enc(K_exec))`: tokens are locked | Bob |
+| 3 | delivery | `OwnershipDecryptionContract.inceptTransfer(id, 1, from=Alice, to=Bob, tx, enc(K_exec), enc(K_cancel))` | Bob |
+| 4 | delivery | `confirmTransfer(...)` with identical arguments and `callback = address(0)` | Alice |
+| 5 | delivery | `OwnedAsset.transferOwnership(decryptionContract)`: nomination only, Alice can still revoke it | Alice |
+| 6 | delivery | `transferAndDecrypt(id)`: accepts the ownership, nominates Bob, emits `TransferKeyRequested(enc(K_exec))` | Alice |
+| 7 | oracle | `releaseKey(id, K_exec)`: emits `TransferKeyReleased(success = true)` | decryption oracle |
+| 8 | payment | `TokenLockingContract.transferWithKey(id, K_exec)`: tokens to Alice | anyone |
+| 9 | delivery | `OwnedAsset.acceptOwnership()` | Bob |
+
+If Alice has not nominated the decryption contract in step 6, or a participant calls `cancelAndDecrypt` before step 6,
+the cancellation key is requested instead. Presenting it in step 8 returns the tokens to Bob.
+
+Design decisions:
+
+- one decryption contract per asset contract (constructor), `amount` must be `1`,
+- `transaction` is free application data (e.g. a trade reference). It is only stored and compared,
+- confirmations must come from the counterparty of the inception,
+- only the current owner (`from`) can call `transferAndDecrypt`, so the receiver cannot cause a failure prematurely,
+- after step 6 the decryption contract stays owner with Bob as pending owner. It has no further access to the asset,
+  so only Bob can complete the transfer,
+- only synchronous inceptions: the key generation extension (`IDecryptionContractWithKeyGeneration`) and the oracle
+  proxy (`IKeyDecryptionOracle`) are not implemented. The decryption oracle is a single trusted address.
+
+## Build and test
+
+Requirements: Node.js, JDK 21, Maven.
+
+```bash
+npm install
+npm test                      # Hardhat tests (test/OwnershipDvp.test.js)
+
+mvn compile                   # npm install, compile contracts, generate web3j wrappers
+npm run node                  # local Hardhat node in a second terminal
+mvn exec:java                 # Java demo (OwnershipDvpDemo), optionally -Ddemo.rpc=http://127.0.0.1:8545
+```
+
+The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts with the Hardhat development accounts,
+plays the decryption oracle (AES-GCM as stand-in encryption) and runs the flow above.
+
+## License
+
+Apache-2.0, except for the ERC-7573 interfaces in `contracts/erc7573` (CC0-1.0). See the SPDX header of each file.
