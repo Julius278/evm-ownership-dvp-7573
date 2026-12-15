@@ -1,0 +1,89 @@
+@startuml ownership-dvp-flow
+' Sequence diagram of the ERC-7573 DvP across two chains: the delivery leg is an Ownable2Step ownership transfer on
+' chain A (asset chain), the payment leg an ERC-20 lock on chain B (payment chain). Both can also be the same chain.
+' Render: java -jar plantuml.jar -tpng -o ../images docs/diagrams/ownership-dvp-flow.puml (docs/images/ownership-dvp-flow.png)
+
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam sequence {
+  ParticipantBorderColor #555555
+  ParticipantBackgroundColor #F5F7FA
+  ActorBorderColor #555555
+  LifeLineBorderColor #999999
+  GroupBorderColor #999999
+  BoxBorderColor #999999
+}
+
+actor "Alice\n(owner of OwnedAsset)" as Alice
+actor "Bob\n(pays 100 PAY)" as Bob
+box "Chain B (payment chain)" #EEF4FB
+participant "TokenLockingContract\n(ERC-7573 ILockingContract)" as L
+end box
+box "Chain A (asset chain)" #EEF7EE
+participant "OwnershipDecryptionContract\n(ERC-7573 IDecryption-\nContractWithKeyGeneration)" as D
+participant "OwnedAsset\n(Ownable2Step)" as A
+participant "KeyDecryptionOracle\n(ERC-7573 IKeyDecryptionOracle,\non-chain proxy)" as P
+end box
+participant "Decryption oracle\n(off-chain, RSA key pair)" as O
+
+== Key generation on chain A (by the oracle only) ==
+Bob -> D : inceptTransfer(id, 1, from=Alice, to=Bob, tx, callback=0)
+D -> P : requestGenerateEncryptedHashedKeys(id, callback=D, receiver=D, tx,\n[KEY_EXECUTION, KEY_CANCELLATION])
+P --> O : event EncryptedHashedKeysGenerationRequested(requestId, …)
+O -> O : K_exec, K_cancel = key documents\n<releaseKey contract="eip155:A:D" transaction="tx">random</releaseKey>\nenc(K): RSA-OAEP with its public key, hash(K): keccak256(K)
+O -> P : fulfillEncryptedHashedKeysGeneration(requestId,\n[(KEY_EXECUTION, enc, hash), (KEY_CANCELLATION, enc, hash)], D, tx)
+activate P
+P -> D : onEncryptedHashedKeysGenerated(…)
+activate D
+note right of D : stores enc(K) and hash(K),\nevent TransferIncepted
+deactivate D
+deactivate P
+note over Alice, O : Alice and Bob only ever see enc(K) and hash(K) (getInceptionKeyMaterial on chain A), never a key before its release.
+
+== Payment leg on chain B: each party enters the key that benefits the counterparty ==
+Alice -> L : inceptTransfer(id, 100, from=Bob, to=Alice, tx,\nhash(K_cancel), enc(K_cancel))
+Bob -> D : getInceptionKeyMaterial(id)
+Bob -> L : getTransfer(id): hash(K_cancel) as on chain A?
+Bob -> L : PaymentToken.approve(L, 100) + confirmTransfer(…,\nhash(K_exec), enc(K_exec))
+note right of L : 100 PAY taken from Bob and locked
+
+== Delivery leg on chain A: ownership of OwnedAsset ==
+Alice -> L : getTransfer(id): locked, 100 PAY,\nhash(K_exec), hash(K_cancel) as on chain A?
+Alice -> D : confirmTransfer(…, callback=0, enc(K_exec), enc(K_cancel))
+Alice -> A : transferOwnership(D)
+note right of A : nomination only,\nAlice can still revoke it
+Alice -> D : transferAndDecrypt(id)
+activate D
+alt Alice is owner and D is pending owner
+  D -> A : acceptOwnership()
+  D -> A : transferOwnership(Bob)
+  note over D : event TransferKeyRequested(enc(K_exec))
+  D -> P : requestDecrypt(id, enc(K_exec), callback=D, tx)
+else no nomination, or cancelAndDecrypt before
+  note over D : event TransferKeyRequested(enc(K_cancel))
+  D -> P : requestDecrypt(id, enc(K_cancel), callback=D, tx)
+end
+P --> O : event DecryptionRequested(requestId, enc(K), callback=D, tx)
+deactivate D
+
+== Key release on chain A ==
+O -> O : decrypt, release only if the key document\nnames the callback D and tx
+O -> P : fulfillDecryption(requestId, K)
+activate P
+P -> D : onKeyReleased(requestId, K)
+activate D
+note right of D : checks keccak256(K) = hash(K),\nevent TransferKeyReleased(success, K)
+deactivate D
+deactivate P
+
+== Settlement on chain B ==
+alt K = K_exec
+  Alice -> L : transferWithKey(id, K_exec) → 100 PAY to Alice
+  Bob -> A : acceptOwnership() → Bob is the new owner
+else K = K_cancel
+  Bob -> L : transferWithKey(id, K_cancel) → 100 PAY back to Bob
+end
+note over Alice, L : anybody can present the key released on chain A (e.g. a relayer)
+@enduml
