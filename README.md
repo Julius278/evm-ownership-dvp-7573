@@ -1,3 +1,5 @@
+### Since not every asset is tokenized... ;)
+
 # evm-ownership-dvp-7573
 
 Delivery-versus-payment based on [ERC-7573](https://eips.ethereum.org/EIPS/eip-7573) ("Conditional-upon-Transfer-Decryption
@@ -6,8 +8,7 @@ transfer. The decryption contract requests the success key only if the ownership
 
 > ERC-7573 is still a **Draft**. The interfaces are imported from the npm package
 > [`@finmath.net/dvp`](https://www.npmjs.com/package/@finmath.net/dvp) (0.9.0, CC0-1.0) of the reference implementation
-> [finmath-smart-derivative-contract](https://github.com/finmath/finmath-smart-derivative-contract), like the
-> OpenZeppelin contracts.
+> [finmath-smart-financial-contracts](https://github.com/finmath/smart-financial-contracts), like the OpenZeppelin contracts.
 
 ## Contracts
 
