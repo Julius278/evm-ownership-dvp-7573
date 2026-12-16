@@ -18,18 +18,8 @@
 
 		<web3j-core.version>6.1.0</web3j-core.version>
 		<web3j-maven-plugin.version>6.1.0</web3j-maven-plugin.version>
-		<web3j-sokt.version>0.8.1</web3j-sokt.version>
 		<slf4j.version>2.0.17</slf4j.version>
-		<!-- Solidity version used in the contract pragmas (pragma solidity ^x.y.z;). The pragma is widened to
-		     >=x.y.z <0.9.0 before compilation so that the web3j plugin can use any available 0.8 compiler. -->
-		<solidity.compiler.version>0.8.20</solidity.compiler.version>
 
-		<!-- demo: local development node (hardhat | anvil) and the RPC endpoints of the asset chain and the payment
-		     chain (empty: same chain as the asset chain; e.g. http://127.0.0.1:8546 for a second chain). If no node
-		     answers at an endpoint, the demo starts the selected one (npx hardhat node / anvil) and stops it. -->
-		<demo.network>hardhat</demo.network>
-		<demo.assetRpc>http://127.0.0.1:8545</demo.assetRpc>
-		<demo.paymentRpc></demo.paymentRpc>
 	</properties>
 
 	<dependencies>
@@ -48,7 +38,8 @@
 
 	<build>
 		<plugins>
-			<!-- initialize: npm install (OpenZeppelin, ERC-7573 interfaces @finmath.net/dvp, Hardhat) -->
+			<!-- initialize: npm install (OpenZeppelin, ERC-7573 interfaces @finmath.net/dvp, Hardhat);
+			     generate-sources: Hardhat compiles the contracts -->
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>exec-maven-plugin</artifactId>
@@ -70,91 +61,36 @@
 							</arguments>
 						</configuration>
 					</execution>
+					<!-- generate-sources: compile the contracts with Hardhat (target/hardhat/artifacts) -->
+					<execution>
+						<id>hardhat-compile</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>exec</goal>
+						</goals>
+						<configuration>
+							<executable>npm</executable>
+							<workingDirectory>${basedir}</workingDirectory>
+							<arguments>
+								<argument>run</argument>
+								<argument>compile</argument>
+							</arguments>
+						</configuration>
+					</execution>
 				</executions>
-				<!-- mvn exec:java runs the demo against a local Hardhat or Anvil node (demo.network) -->
+				<!-- mvn exec:java runs the demo; settings as system properties (-Ddemo.network=..., see OwnershipDvpDemo) -->
 				<configuration>
 					<mainClass>io.github.julius278.ownershipdvp.OwnershipDvpDemo</mainClass>
-					<arguments>
-						<argument>${demo.network}</argument>
-						<argument>${demo.assetRpc}</argument>
-						<argument>${demo.paymentRpc}</argument>
-					</arguments>
 				</configuration>
 			</plugin>
 
-			<!-- generate-sources: contracts and the OpenZeppelin / @finmath.net files they import to target/contracts -->
-			<plugin>
-				<artifactId>maven-resources-plugin</artifactId>
-				<version>3.3.1</version>
-				<executions>
-					<execution>
-						<id>copy-contracts-to-target-contracts</id>
-						<phase>generate-sources</phase>
-						<goals>
-							<goal>copy-resources</goal>
-						</goals>
-						<configuration>
-							<encoding>UTF-8</encoding>
-							<outputDirectory>${project.build.directory}/contracts</outputDirectory>
-							<resources>
-								<resource>
-									<directory>${basedir}/node_modules/</directory>
-									<includes>
-										<include>@openzeppelin/contracts/**/*.sol</include>
-										<include>@finmath.net/dvp/contracts/*.sol</include>
-									</includes>
-								</resource>
-								<resource>
-									<directory>${basedir}/src/main/resources/contracts/</directory>
-									<includes>
-										<include>**/*.sol</include>
-									</includes>
-								</resource>
-							</resources>
-						</configuration>
-					</execution>
-				</executions>
-			</plugin>
-
-			<!-- process-sources: widen the pragma of the own contracts (see solidity.compiler.version) -->
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-antrun-plugin</artifactId>
-				<version>3.1.0</version>
-				<executions>
-					<execution>
-						<id>normalize-solidity-pragmas</id>
-						<phase>process-sources</phase>
-						<goals>
-							<goal>run</goal>
-						</goals>
-						<configuration>
-							<target>
-								<replace
-										dir="${project.build.directory}/contracts"
-										encoding="UTF-8"
-										token="pragma solidity ^${solidity.compiler.version};"
-										value="pragma solidity &gt;=${solidity.compiler.version} &lt;0.9.0;">
-									<include name="*.sol"/>
-								</replace>
-							</target>
-						</configuration>
-					</execution>
-				</executions>
-			</plugin>
-
-			<!-- generate-resources: compile the contracts and generate the web3j wrappers -->
+			<!-- generate-resources: web3j wrappers from the Hardhat artifacts (npm run compile, EVM paris, see
+			     hardhat.config.js), so the demo deploys the bytecode of the Hardhat tests. The plugin compiles no
+			     Solidity itself (it would use the newest solc and EVM, which e.g. a Besu chain on London rejects). -->
 			<plugin>
 				<groupId>org.web3j</groupId>
 				<artifactId>web3j-maven-plugin</artifactId>
 				<version>${web3j-maven-plugin.version}</version>
-				<dependencies>
-					<dependency>
-						<groupId>org.web3j</groupId>
-						<artifactId>web3j-sokt</artifactId>
-						<version>${web3j-sokt.version}</version>
-					</dependency>
-				</dependencies>
 				<executions>
 					<execution>
 						<id>generate-resources-web3j</id>
@@ -168,15 +104,19 @@
 					<packageName>io.github.julius278.ownershipdvp.contracts</packageName>
 					<sourceDestination>${project.build.directory}/generated-sources/contracts</sourceDestination>
 					<soliditySourceFiles>
-						<directory>${project.build.directory}/contracts</directory>
-						<includes>
-							<include>*.sol</include>
-						</includes>
+						<directory>${project.build.directory}/no-solidity-sources</directory>
 					</soliditySourceFiles>
-					<pathPrefixes>
-						<pathPrefix>@openzeppelin=./@openzeppelin</pathPrefix>
-						<pathPrefix>@finmath.net=./@finmath.net</pathPrefix>
-					</pathPrefixes>
+					<abiSourceFiles>
+						<directory>${project.build.directory}/hardhat/artifacts/src/main/resources/contracts</directory>
+						<includes>
+							<include>**/*.json</include>
+						</includes>
+						<excludes>
+							<exclude>**/*.dbg.json</exclude>
+							<!-- helper contracts in KeyDecryptionOracle.sol -->
+							<exclude>**/KeyDecryptionOracle_*.json</exclude>
+						</excludes>
+					</abiSourceFiles>
 				</configuration>
 			</plugin>
 			<plugin>

@@ -7,7 +7,9 @@ module.exports = {
   solidity: {
     version: "0.8.28",
     settings: {
-      optimizer: { enabled: true, runs: 200 }
+      optimizer: { enabled: true, runs: 200 },
+      // no PUSH0/MCOPY etc.: the bytecode also runs on chains with older forks (e.g. a Besu chain on London)
+      evmVersion: "paris"
     }
   },
   paths: {

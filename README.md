@@ -84,7 +84,7 @@ Requirements: Node.js, JDK 21, Maven; for Anvil additionally [Foundry](https://g
 npm install
 npm test                      # Hardhat tests (test/OwnershipDvp.test.js)
 
-mvn compile                   # npm install, compile contracts, generate web3j wrappers
+mvn compile                   # npm install, Hardhat compile, web3j wrappers from the Hardhat artifacts
 mvn exec:java                 # Java demo on one Hardhat chain (default)
 mvn exec:java -Ddemo.paymentRpc=http://127.0.0.1:8546                       # two Hardhat chains
 mvn exec:java -Ddemo.network=anvil                                          # one Anvil chain
@@ -93,20 +93,48 @@ mvn exec:java -Ddemo.network=anvil -Ddemo.paymentRpc=http://127.0.0.1:8546  # tw
 
 The Hardhat tests deploy the contracts of both chains on one Hardhat network; the contracts never call each other.
 
-The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts with the development accounts,
-plays the off-chain decryption oracle (RSA key pair; it generates the key documents, encrypts them with RSA-OAEP and
-fulfills the generation and decryption requests at the `KeyDecryptionOracle` proxy) and runs the flow above.
+The contracts are compiled once by Hardhat for EVM `paris` (no `PUSH0`, `MCOPY`, …), so the bytecode also runs on
+chains with older forks, e.g. a Besu network on London. Maven generates the web3j wrappers from these artifacts and
+compiles no Solidity itself.
+
+### Java demo
+
+The Java demo (`src/main/java/.../OwnershipDvpDemo.java`) deploys all contracts, plays the off-chain decryption oracle
+(RSA key pair; it generates the key documents, encrypts them with RSA-OAEP and fulfills the generation and decryption
+requests at the `KeyDecryptionOracle` proxy) and runs the flow above. Settings are system properties (`-D…`):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `demo.network` | `hardhat` | local node: `hardhat` or `anvil` |
+| `demo.network` | `hardhat` | node of chain A: `hardhat`, `anvil`, `besu` or `external` (any node, e.g. a public chain) |
+| `demo.paymentNetwork` | `demo.network` | node of chain B |
 | `demo.assetRpc` | `http://127.0.0.1:8545` | RPC endpoint of chain A (asset chain) |
-| `demo.paymentRpc` | empty | RPC endpoint of chain B (payment chain); empty or equal to `demo.assetRpc`: same chain |
+| `demo.paymentRpc` | `demo.assetRpc` | RPC endpoint of chain B (payment chain); the same endpoint runs both legs on one chain |
+| `demo.deployerKey`, `demo.aliceKey`, `demo.bobKey`, `demo.oracleKey` | Hardhat/Anvil accounts #0 - #3 | hex private key or key file: a file with a hex private key (e.g. a Besu `key` file) or a JSON keystore |
+| `demo.keyPassword` | empty | password of the JSON keystores |
+| `demo.fundingKey` | none | optional account (same format) that tops up the demo accounts on each chain |
+| `demo.fundingEther` | `1` | balance the funding account tops up to |
+| `demo.gas` | `auto` | `auto`: dynamic EIP-1559 fees on Ethereum Mainnet (1), Sepolia (11155111), Polygon PoS (137) and Polygon Amoy (80002), otherwise twice the gas price of the node; `dynamic` or `static` force one of them |
 
-If no node answers at an endpoint, the demo starts the selected one (`npx hardhat node` or `anvil`, chain id 31337 for
-chain A and 31338 for chain B, log in `target/<network>-<port>-node.log`) and stops it at the end. A node that is
-already running (e.g. `npm run node` or `anvil`) is used if it matches `demo.network`, otherwise the demo stops with an
-error. Two different chains must have different chain ids.
+- Hardhat and Anvil are started by the demo if no node answers (chain id 31337 for chain A and 31338 for chain B, log
+  in `target/<network>-<port>-node.log`) and stopped at the end.
+- Besu and external nodes must already be running. A running node must match its network setting (checked with
+  `web3_clientVersion`, e.g. `besu/v26.7.1/linux-x86_64/openjdk-java-25`; `external` accepts any client).
+- Two different chains must have different chain ids.
+- Without `demo.fundingKey` an account without ether stops the demo before the first transaction (unless the chain
+  charges no gas). Alice and Bob need different accounts.
+
+Examples:
+
+```bash
+# running Besu network, demo accounts funded by a Besu dev account (key file)
+mvn exec:java -Ddemo.network=besu -Ddemo.assetRpc=http://besu-host:8545 -Ddemo.fundingKey=/path/to/key
+
+# asset chain on Besu, payment chain on Sepolia, own accounts
+mvn exec:java -Ddemo.network=besu -Ddemo.assetRpc=http://besu-host:8545 \
+  -Ddemo.paymentNetwork=external -Ddemo.paymentRpc=https://ethereum-sepolia-rpc.publicnode.com \
+  -Ddemo.deployerKey=keys/deployer.json -Ddemo.aliceKey=keys/alice.json -Ddemo.bobKey=keys/bob.json \
+  -Ddemo.oracleKey=keys/oracle.json -Ddemo.keyPassword=…
+```
 
 ## License
 
